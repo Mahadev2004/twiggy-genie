@@ -38,7 +38,10 @@ export interface SearchInput {
 const NOISE = new Set("a an the some something anything any food dish dishes meal meals order me i want get with without and or of for from in under below no not please good nice best tasty top veg vegetarian vegan jain eggetarian nonveg non spicy mild light quick fast cheap restaurant restaurants breakfast lunch dinner snack snacks evening free gluten dairy nut nuts peanut peanuts soy lactose allergy allergic safe option options".split(" "));
 const stem = (w: string) => (w.length > 4 ? w.replace(/(?:es|s)$/, "") : w);
 
-export async function search(env: Env, user: User, c: Constraints, q: SearchInput) {
+type Found = ReturnType<typeof restaurantView> & { matching_dishes: (ReturnType<typeof dishView> & { eta_minutes: number })[] };
+interface SearchResult { restaurants: Found[]; total_restaurants: number; excluded_for_safety: number; cuisines_open_in_city: string[]; alternatives: Found[]; hint: string }
+
+export async function search(env: Env, user: User, c: Constraints, q: SearchInput): Promise<SearchResult> {
   const [rs, ds] = await env.DB.batch<any>([
     env.DB.prepare(`SELECT ${R_COLS} FROM restaurants WHERE city = ?1 AND rating >= ?2`).bind(user.city, q.min_rating ?? 0),
     env.DB.prepare(`SELECT d.* FROM restaurants r JOIN dishes d ON d.restaurant_id = r.id
@@ -50,7 +53,7 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
   for (const r of rs.results as Restaurant[]) {
     if ((q.open_only === false || r.is_open) && (!q.cuisine || r.cuisine === q.cuisine)) places.set(r.id, { r, travel: travelMinutes(user, r), dishes: [] });
   }
-  let excluded = 0, exact = !words.length;
+  let excluded = 0, exact = !words.length, excludedCuisine: Restaurant["cuisine"] | undefined;
   for (const row of ds.results as DishRow[]) {
     const p = places.get(row.restaurant_id);
     if (!p || (q.max_eta_minutes && row.prep_minutes + p.travel > q.max_eta_minutes)) continue;
@@ -59,7 +62,7 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
     const hits = words.filter((w) => name.includes(w) || rest.includes(w)).length;
     if (words.length && !hits) continue;
     const d = toDish(row);
-    if (blockReason(d, c)) { excluded++; continue; }
+    if (blockReason(d, c)) { excluded++; excludedCuisine ??= p.r.cuisine; continue; }
     exact ||= hits === words.length;
     p.dishes.push({ d, score: inName * 10 + (words.length && hits === words.length ? 15 : 0) + hits * 4 + d.rating });
   }
@@ -70,9 +73,16 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
   for (const p of found) p.dishes.sort((a, b) => key(p, b) - key(p, a) || b.d.rating - a.d.rating);
   found.sort((a, b) => key(b, b.dishes[0]) - key(a, a.dishes[0]) || b.r.rating - a.r.rating);
   const cuisines_open_in_city = [...new Set((rs.results as Restaurant[]).filter((r) => r.is_open).map((r) => r.cuisine))].sort();
+  // Nothing to offer is when a model starts inventing dishes, so hand it real ones: same cuisine first, then anything
+  let alternatives: Found[] = [];
+  if (!found.length && (words.length || q.cuisine))
+    for (const cuisine of new Set([excludedCuisine ?? q.cuisine, undefined])) {
+      if (cuisine && cuisine === q.cuisine && !words.length) continue; // that is the search that just failed
+      alternatives = (await search(env, user, c, { ...q, query: undefined, cuisine, limit: 3 })).restaurants;
+      if (alternatives.length) break;
+    }
   const hint = !found.length
-    ? excluded ? "Every match was ruled out for diet or allergens. Search again without `query` and `cuisine` for a safe alternative, and tell the user why."
-      : `Nothing in ${user.city} matches. Search again with fewer filters or a cuisine from cuisines_open_in_city, and tell the user.`
+    ? `${excluded ? "Every match was ruled out for diet or allergens" : `Nothing in ${user.city} matches`}. Tell the user that first. ${alternatives.length ? "Then offer a dish from `alternatives`; those are safe and real. Don't name any other dish." : "There are no alternatives within these filters."}`
     : !exact ? `No dish or restaurant matches all of "${words.join(" ")}"${excluded ? " that is safe for this user" : ""}. These are only partial matches: tell the user, don't present them as what they asked for.` : "";
   return {
     restaurants: found.slice(0, q.limit ?? 5).map((p) => ({
@@ -81,7 +91,7 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
     })),
     total_restaurants: found.length,
     excluded_for_safety: excluded,
-    cuisines_open_in_city, hint,
+    cuisines_open_in_city, alternatives, hint,
   };
 }
 

@@ -139,7 +139,10 @@ test("search filters and ETA", async () => {
     assert.equal(d.eta_minutes, d.prep_minutes + x.travel_minutes);
   }
   const none = await call("search_restaurants", { cuisine: "Biryani" }); // Bengaluru has no biryani place in the dataset
-  assert.equal(none.total_restaurants, 0); assert.match(none.hint, /Nothing in Bengaluru/);
+  assert.equal(none.total_restaurants, 0); assert.match(none.hint, /Nothing in Bengaluru/); assert.ok(none.alternatives.length);
+  const prawn = await (await connect({ ...BLR, city: "Chennai", allergens: ["shellfish"] })).call("search_restaurants", { query: "prawn curry" });
+  assert.equal(prawn.total_restaurants, 0); assert.ok(prawn.excluded_for_safety > 0); // the alternative is seafood they can eat
+  assert.ok(prawn.alternatives.every((r: any) => r.cuisine === "Seafood" && r.matching_dishes.every((d: any) => !d.allergens.includes("shellfish"))));
   const jain = await connect({ ...BLR, diet: "jain", allergens: ["gluten"] });
   assert.ok((await jain.call("search_restaurants", { query: "jain gluten free dinner" })).total_restaurants > 0); // describes the request, not a dish
   const noEgg = await connect({ ...BLR, allergens: ["egg"] });
@@ -200,10 +203,11 @@ test("Genie: message limits and allergies hold when the model ignores them", asy
   await chatTurn(BASE, token, "anything else?");
 });
 
-test("Genie: a vague request gets no tools, and a false 'I added it' is sent back", async () => {
+test("Genie: a vague request gets a question, and a false 'I added it' is sent back", async () => {
   const token = await newToken(BLR);
-  let sent: any; script = [(m) => { sent = m; return "What are you in the mood for?"; }];
-  assert.equal((await chatTurn(BASE, token, "something nice")).tools.length, 0); assert.ok(sent);
+  script = []; // answered in code
+  const vague = await chatTurn(BASE, token, "something nice");
+  assert.equal(vague.tools.length, 0); assert.match(vague.reply, /mood for\? Open near you: .*South Indian/);
   script = [() => "I'll add a Masala Dosa for you.", (m) => { assert.match(m.at(-1).content, /Nothing was added/); return [{ name: "add_to_cart", args: { dish_id: "D0001" } }]; }, () => "Added."];
   assert.equal((await chatTurn(BASE, token, "a dosa")).preview.total, 343);
 });

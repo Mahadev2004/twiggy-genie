@@ -9,7 +9,7 @@ export interface Usage { input: number; output: number }
 
 /** One streamed chat completion. Workers AI by default; any OpenAI-compatible API if LLM_BASE_URL and LLM_API_KEY are set. */
 export async function complete(env: Env, messages: Msg[], tools: object[], onText: (t: string) => void) {
-  const body = { messages, ...(tools.length ? { tools } : {}), stream: true, stream_options: { include_usage: true }, max_tokens: 900, temperature: 0.2 };
+  const body = { messages, tools, stream: true, stream_options: { include_usage: true }, max_tokens: 900, temperature: 0.2 };
   let stream: ReadableStream<Uint8Array>;
   if (env.LLM_BASE_URL) {
     const res = await fetch(`${env.LLM_BASE_URL}/chat/completions`, {
