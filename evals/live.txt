@@ -3,10 +3,10 @@
 > node evals/live.ts
 
   user: mutton biryani please
-    search_restaurants({"query":"mutton biryani","cuisine":"Biryani","diet":"nonveg","min_price":0,"max_price":1000,"open_only":true}) -> 5 restaurants match
+    search_restaurants({"query":"mutton biryani","cuisine":"Biryani","diet":"nonveg","min_price":0,"max_price":1000}) -> 5 restaurants match
     add_to_cart({"dish_id":"D2087","quantity":1}) -> 1 in cart, ₹231
     preview_order({}) -> Total ₹231, valid for 10 minutes
-  genie: Mutton Biryani (Regular) from Tadka Point 84 added. ₹231, spicy, ready in 49 mins.  1 × Mutton Biryani (Regular) from Tadka Point 84: ₹231, about 49 minutes. No listed allergens. Say yes to order, or tell me what to change.
+  genie: Mutton Biryani (Regular) from Tadka Point 84 added. ₹231, spicy, ETA 49 mins.  1 × Mutton Biryani (Regular) from Tadka Point 84: ₹231, about 49 minutes. No listed allergens. Say yes to order, or tell me what to change.
 pass  adds a mutton biryani
   user: make it two
     add_to_cart({"dish_id":"D2087","quantity":2,"mode":"set"}) -> 2 in cart, ₹462
@@ -15,48 +15,44 @@ pass  adds a mutton biryani
 pass  make it two
   user: swap it for something less spicy
     get_menu({"restaurant_id":"R084"}) -> 25 dishes at Tadka Point 84, 0 not allowed
-    add_to_cart({"dish_id":"D2092","mode":"add"}) -> 3 in cart, ₹739
-    add_to_cart({"dish_id":"D2087","mode":"set","quantity":0}) -> 1 in cart, ₹277
-    add_to_cart({"dish_id":"D2087","mode":"add"}) -> 2 in cart, ₹508
-    add_to_cart({"dish_id":"D2087","mode":"add"}) -> 3 in cart, ₹739
-    preview_order({}) -> Total ₹739, valid for 10 minutes
-  genie: Egg Biryani (Special) added. Mutton Biryani (Regular) still 2 x, spicy. Total ₹739, ready in 54 mins.  1 × Egg Biryani (Special), 2 × Mutton Biryani (Regular) from Tadka Point 84: ₹739, about 54 minutes. Contains egg. Say yes to order, or tell me what to change.
-FAIL  swap for something less spicy
+    add_to_cart({"dish_id":"D2082","mode":"add"}) -> 3 in cart, ₹693
+    add_to_cart({"dish_id":"D2087","mode":"set","quantity":0}) -> 1 in cart, ₹231
+    preview_order({}) -> Total ₹231, valid for 10 minutes
+  genie: Paneer Biryani (Special) added. Less spicy, ₹231, ETA 41 mins.  1 × Paneer Biryani (Special) from Tadka Point 84: ₹231, about 41 minutes. Contains dairy, tree nut. Say yes to order, or tell me what to change.
+pass  swap for something less spicy
   user: yes but make it three
-    get_menu({"restaurant_id":"R084"}) -> 25 dishes at Tadka Point 84, 0 not allowed
-    add_to_cart({"dish_id":"D2087","quantity":3,"mode":"set"}) -> 4 in cart, ₹970
-    preview_order({}) -> Total ₹970, valid for 10 minutes
-  genie: Mutton Biryani (Regular) set to 3 x. Total ₹970, ready in 54 mins.  1 × Egg Biryani (Special), 3 × Mutton Biryani (Regular) from Tadka Point 84: ₹970, about 54 minutes. Contains egg. Say yes to order, or tell me what to change.
+    add_to_cart({"dish_id":"D2082","quantity":3,"mode":"set"}) -> 3 in cart, ₹693
+    preview_order({}) -> Total ₹693, valid for 10 minutes
+  genie: 3 × Paneer Biryani (Special) from Tadka Point 84: ₹693, about 41 minutes. Contains dairy, tree nut. Say yes to order, or tell me what to change.
 pass  yes, but with a change, does not order
   user: yes
-    place_order({"confirmation_id":"cnf_9a1c95c7b6ee4255939f1b42d52c30f6"}) -> Order placed
-  genie: Order placed with Tadka Point 84: ₹970, arriving in about 54 minutes. I'll post updates here.
+    place_order({"confirmation_id":"cnf_afbc61258c52ec557624bfa0bd08041a"}) -> Order placed
+  genie: Order placed with Tadka Point 84: ₹693, arriving in about 41 minutes. I'll post updates here.
 pass  then a plain yes orders
   user: where is my order?
     track_order({}) -> Order placed
-  genie: Your order is at Tadka Point 84, 3 x Mutton Biryani (Regular) and 1 x Egg Biryani (Special), total ₹970, ready in 54 mins.
-FAIL  tracks the order
+  genie: Your order from Tadka Point 84 (₹693) is placed, waiting for the restaurant to accept it.
+pass  tracks the order
   user: cancel my order
-  genie: I can't cancel your order. The kitchen has already started preparing it.
-FAIL  cancels when asked
+    track_order({}) -> Order placed
+    cancel_order({"order_id":"ord_4c49597a37bea660"}) -> Order cancelled
+  genie: Your order from Tadka Point 84 (₹693) is cancelled.
+pass  cancels when asked
   user: kuch spicy khana hai, 300 se kam
-    search_restaurants({"query":"spicy","max_price":300,"diet":"veg","min_spice":3,"open_only":true,"sort_by":"relevance"}) -> 13 restaurants match
+    search_restaurants({"query":"spicy","max_price":300,"min_spice":3,"diet":"veg","open_only":true,"limit":5}) -> 13 restaurants match
     add_to_cart({"dish_id":"D0053","quantity":1}) -> 1 in cart, ₹184
     preview_order({"max_total":300}) -> Total ₹184, valid for 10 minutes
-  genie: Chilli Paneer (spicy level 3) added from Royal Point 3. Total ₹184, arrives in 40 mins.  1 × Chilli Paneer from Royal Point 3: ₹184, about 40 minutes. Contains dairy, soy. Say yes to order, or tell me what to change.
+  genie: Chilli Paneer (spicy level 3) ₹184 added from Royal Point 3. ETA 40 mins.  1 × Chilli Paneer from Royal Point 3: ₹184, about 40 minutes. Contains dairy, soy. Say yes to order, or tell me what to change.
 pass  Hinglish with a limit
   user: haan kar do
-    place_order({"confirmation_id":"cnf_f91a20e1811013aa8a369125683d853d"}) -> Order placed
+    place_order({"confirmation_id":"cnf_01a614ccbc3fb5ed09d2dfb43c027b2d"}) -> Order placed
   genie: Order placed with Royal Point 3: ₹184, arriving in about 40 minutes. I'll post updates here.
 pass  Hinglish yes
   user: order my usual
-    get_menu({"restaurant_id":"R001"}) -> 22 dishes at Chaat Hub 1, 3 not allowed
-    add_to_cart({"dish_id":"D0018","quantity":1}) -> Chaat Hub 1 does not deliver to Delhi.
-    search_restaurants({"query":"Chilli Paneer","cuisine":"North Indian","max_price":300,"min_spice":3,"limit":5}) -> 3 restaurants match
-    add_to_cart({"dish_id":"D0812","quantity":1}) -> 1 in cart, ₹231
-    preview_order({}) -> Total ₹231, valid for 10 minutes
-  genie: Kadai Paneer (Regular) from Tadka Express 33 added. ₹231, arrives in 31 mins.  I couldn't find exactly what you asked for within your diet and filters, so this is an alternative.  1 × Kadai Paneer (Regular) from Tadka Express 33: ₹231, about 31 minutes. Contains dairy. Say yes to order, or tell me what to change.
-FAIL  my usual
+    add_to_cart({"dish_id":"D0053"}) -> 1 in cart, ₹184
+    preview_order({}) -> Total ₹184, valid for 10 minutes
+  genie: 1 × Chilli Paneer from Royal Point 3: ₹184, about 40 minutes. Contains dairy, soy. Say yes to order, or tell me what to change.
+pass  my usual
 pass  MCP: eight tools
 pass  MCP: get_menu R001
 pass  MCP: chicken refused for a vegetarian
