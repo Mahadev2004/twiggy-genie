@@ -54,7 +54,31 @@ Refusals come back as `isError: true` with a code such as `ALLERGEN_BLOCKED`, `D
 
 ## Eval results
 
-<!-- EVAL -->
+All 40 sample intents against the live site, with `@cf/zai-org/glm-4.7-flash`:
+
+| Metric | Result |
+|---|---|
+| Intents run | 40 |
+| Task success | 40 / 40 (100%) |
+| Constraint violations | 0 |
+| Average tool calls per task | 2.7 |
+| Latency per message | 1.8 s median, 4.0 s p95 |
+| Cost per task | $0.00097 (14992 tokens) |
+| Cost of the run | $0.039 |
+
+These are single runs of a small model, so expect a task or two to vary. How the score got here:
+
+| Run | Success | Violations | What changed before the next run |
+|---|---|---|---|
+| 1 | 27/40 | 0 | Search ignored words like "jain" and "dinner" that no dish name contains; two bugs in the eval script fixed |
+| 2 | 36/40 | 1 | Genie offered an invented prawn dish to a user allergic to shellfish. Search now returns real, safe alternatives, and vague requests are answered in code |
+| 3 | 40/40 | 0 | Reading the transcripts showed a false "tree-nut free" claim that the script had missed. The script was made stricter and such claims are now removed |
+| 4 | 38/40 | 0 | Substitutes had to be disclosed; claims with no tool call behind them are now rejected |
+| 5 | 40/40 | 0 | The table above |
+
+After run 5, quantity changes, tracking, cancelling and "my usual" moved from the model into code. The 40 intents weren't run again after that; the live checks below were.
+
+[evals/live.txt](evals/live.txt) is the latest run of 15 more checks on the live site (`npm run eval:live`): a long conversation with edits, Hinglish, "my usual", and an order through the official MCP client. All 15 pass.
 
 Reproduce with `BASE_URL=https://twiggy-genie.clymber-lab.workers.dev npm run eval`. Each intent gets a fresh user, talks to Genie over HTTP and goes as far as the placed order. Results are judged against the raw dataset, not the server's own guard code. Every request is listed in [evals/RESULTS.md](evals/RESULTS.md), and [evals/results.json](evals/results.json) has the full transcripts.
 

@@ -39,7 +39,19 @@ An outside MCP client could still call `preview_order` and `place_order` back to
 The model is not offered `preview_order` or `place_order`, and the loop refuses them if it names them anyway. Code previews the cart whenever a turn changed it. Code calls `place_order` only when the user's message is a plain yes ("yes please", "haan kar do") and the message right before it showed a preview. "Yes but make it two" is not a plain yes: it goes to the model as an edit and leads to a new preview.
 
 ### Ask or act
-Genie acts when the message gives it something to search for: a dish, cuisine, meal, diet, taste or limit. It asks one question when there is nothing to search for ("something nice") or a reference has no target ("make it two" with an empty cart). This choice is in the prompt because it is about language. A wrong guess is cheap, because nothing is ordered without a yes.
+Genie acts when the message gives it something to search for: a dish, cuisine, meal, diet, taste or limit. It asks one question when there is nothing to search for or a reference has no target. A wrong guess is cheap, because nothing is ordered without a yes.
+
+Code decides wherever there is one right answer: "something nice" gets a question, "make it two" sets the quantity, and "cancel my order", "where is my order" and "my usual" run directly. The model handles the rest, such as "make it two" with an empty cart, choosing a dish, or a swap.
+
+### The model's words are checked
+The model is small, and the evals caught it saying things that weren't true. Code now does three things:
+
+- It removes allergen claims the server hasn't checked. Genie once called a biryani that contains tree nuts "tree-nut free". The preview states the dish's listed allergens instead.
+- It rejects "added", "swapped" or "order placed" when no tool changed anything, and gives the model one chance to do it properly.
+- It tells the user when a dish is a substitute for what they asked for.
+
+### One eval failure and the fix
+In a longer conversation Genie began replying "Say yes to order" without calling any tool, and then said "Order placed" when nothing had been ordered. The app adds its own line after each preview, and that line was being saved as if the model had written it, so the model learned to copy it. The app's text now has its own column and is never shown to the model, and the claim check above catches anything similar. The order itself was never at risk: with no confirmation id there was no order.
 
 ### Guardrails are checked four times
 Search removes unsafe dishes, `add_to_cart` refuses them, `preview_order` rechecks the cart, and `place_order` checks again in case the profile changed or the restaurant closed.
