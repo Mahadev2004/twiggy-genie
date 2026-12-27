@@ -21,7 +21,8 @@ const llm = createServer(async (req, res) => {
   let raw = ""; for await (const c of req) raw += c;
   const { messages } = JSON.parse(raw), next = script.shift();
   if (!next) { res.writeHead(500).end("script is empty"); return; }
-  const out = next(messages);
+  let out: Reply;
+  try { out = next(messages); } catch (e) { console.error(e); res.writeHead(500).end(String(e)); return; } // a failed assert in a script
   const delta = typeof out === "string" ? { content: out } : { tool_calls: out.map((c, index) => ({ index, id: `c${index}`, function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
   res.writeHead(200, { "content-type": "text/event-stream" });
   res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } })}\n\ndata: [DONE]\n\n`);
@@ -208,8 +209,23 @@ test("Genie: a vague request gets a question, and a false 'I added it' is sent b
   script = []; // answered in code
   const vague = await chatTurn(BASE, token, "something nice");
   assert.equal(vague.tools.length, 0); assert.match(vague.reply, /mood for\? Open near you: .*South Indian/);
-  script = [() => "I'll add a Masala Dosa for you.", (m) => { assert.match(m.at(-1).content, /Nothing was added/); return [{ name: "add_to_cart", args: { dish_id: "D0001" } }]; }, () => "Added."];
+  script = [() => "I'll add a Masala Dosa for you.", (m) => { assert.match(m.at(-1).content, /no tool changed anything/); return [{ name: "add_to_cart", args: { dish_id: "D0001" } }]; }, () => "Added."];
   assert.equal((await chatTurn(BASE, token, "a dosa")).preview.total, 343);
+});
+
+test("Genie: a model that only pretends to act is corrected, and never sees the app's own lines", async () => {
+  const token = await newToken(BLR);
+  script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Here you go. Say yes to order."];
+  const t1 = await chatTurn(BASE, token, "mysore masala dosa");
+  assert.equal(t1.reply.match(/Say yes/g)!.length, 1); // only the app's
+  script = [
+    (m) => { assert.doesNotMatch(JSON.stringify(m.slice(1)), /Say yes|343/); return "3 × Mysore Masala Dosa: ₹1,029. Order placed."; },
+    (m) => { assert.match(m.at(-1).content, /That is false/); return "Order placed!"; },
+  ];
+  const t2 = await chatTurn(BASE, token, "swap it for something else");
+  assert.equal(t2.reply, "I couldn't make that change, so your cart is as it was. Could you name the dish you want?"); assert.ok(!t2.preview);
+  const history: any = await (await fetch(`${BASE}/api/chat`, { headers: { authorization: `Bearer ${token}` } })).json();
+  assert.match(history[1].content, /^Here you go\.\n\n1 × Mysore/); // the user still sees both after a reload
 });
 
 test("Genie: code discloses a substitute and its allergens", async () => {

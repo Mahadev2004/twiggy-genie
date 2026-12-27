@@ -77,7 +77,7 @@ async function api(req: Request, env: Env, ctx: ExecutionContext, url: URL): Pro
     case "POST /orders": return tool("place_order", await body(req), 201);
     case "GET /orders": return Response.json(await listOrders(env, user));
     case "POST /group": return Response.json({ url: `${url.origin}/join.html#${await createGroupLink(env, user)}` });
-    case "GET /chat": return Response.json((await env.DB.prepare("SELECT role, content FROM (SELECT id, role, content FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT 40) ORDER BY id").bind(user.id).all()).results);
+    case "GET /chat": return Response.json((await env.DB.prepare("SELECT role, trim(content || char(10) || char(10) || app_text, char(10)) content FROM (SELECT id, role, content, app_text FROM messages WHERE user_id = ? ORDER BY id DESC LIMIT 40) ORDER BY id").bind(user.id).all()).results);
     case "POST /chat": {
       const message = String((await body(req)).message ?? "").trim();
       if (!message || message.length > 1000) throw new AppError("INVALID_INPUT", "Write a message of up to 1,000 characters.");
