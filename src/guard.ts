@@ -54,6 +54,16 @@ export function tighten(base: Constraints, diet?: Diet | null, allergens: string
   return { diet: d, allergens: canonicalAllergens([...base.allergens, ...allergens]) };
 }
 
+/**
+ * Sentences like "it's tree-nut free" about an allergen nobody asked to avoid. The server only guarantees the allergens
+ * in `avoided`, so any other claim is the model's guess, and a wrong one is dangerous.
+ */
+export function dropUnverifiedClaims(text: string, avoided: string[]): string {
+  const claim = /\b(tree[- ]nut|[a-z]+)[- ]free\b|\b(?:free of|free from|no|without|(?:doesn't|does not|don't) (?:contain|have)(?: any)?)\s+(tree[- ]nuts?|[a-z]+)/gi;
+  return text.split(/(?<=[.!?])(?=\s)/).filter((s) => ![...s.matchAll(claim)].some((m) =>
+    canonicalAllergens([(m[1] ?? m[2]).replace("-", " ")]).some((a) => a in ALLERGEN_WORDS && !avoided.includes(a)))).join("").trim();
+}
+
 /** Restrictions stated in the user's own message, so they hold even if the model forgets to pass them on. */
 export function constraintsFromText(message: string): { diet?: Diet; allergens: string[] } {
   const t = message.toLowerCase();

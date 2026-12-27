@@ -123,7 +123,7 @@ function renderCart(cart) {
     el("p", { class: "rules" }, `${DIETS[cart.constraints.diet]}${avoid.length ? `, no ${avoid.join(", ")}` : ""}`),
     ...(cart.items.length ? [
       el("p", { class: "from" }, cart.restaurant.name),
-      el("ul", {}, cart.items.map((i) => el("li", {}, vegMark(i.veg_type), el("span", { class: "name" }, i.name, i.added_by && el("small", {}, `Added by ${i.added_by}`)),
+      el("ul", {}, cart.items.map((i) => el("li", {}, vegMark(i.veg_type), el("span", { class: "name" }, i.name, i.allergens.length > 0 && el("small", {}, `Contains ${i.allergens.join(", ").replaceAll("_", " ")}`), i.added_by && el("small", {}, `Added by ${i.added_by}`)),
         el("span", { class: "qty" }, el("button", { "aria-label": `One less ${i.name}`, onclick: set(i, i.quantity - 1) }, "−"), String(i.quantity), el("button", { "aria-label": `One more ${i.name}`, disabled: i.quantity >= 20, onclick: set(i, i.quantity + 1) }, "+")),
         el("span", { class: "amount" }, rs(i.line_total))))),
       el("p", { class: "total" }, el("span", {}, "Total"), el("strong", {}, rs(cart.total))),

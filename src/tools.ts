@@ -18,7 +18,7 @@ const restaurant = z.object({
 const match = restaurant.extend({ matching_dishes: z.array(dish) });
 const place = z.object({ restaurant_id: z.string(), name: z.string() });
 const cartItem = z.object({
-  dish_id: z.string(), name: z.string(), quantity: int, unit_price: rupees, line_total: rupees, spice_level: int, veg_type: z.string(), added_by: z.string(),
+  dish_id: z.string(), name: z.string(), quantity: int, unit_price: rupees, line_total: rupees, spice_level: int, veg_type: z.string(), allergens: z.array(z.string()), added_by: z.string(),
 });
 const cart = z.object({
   version: int, constraints: z.object({ diet, allergens: z.array(z.string()) }), problems: z.array(z.string()), restaurant: place.nullable(),

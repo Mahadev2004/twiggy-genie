@@ -1,5 +1,5 @@
 import { AppError, type Constraints, type Diet, type Dish, type Env, type User } from "./types.ts";
-import { blockReason, tighten } from "./guard.ts";
+import { blockReason, dishAllergens, tighten } from "./guard.ts";
 import { getRestaurant, toDish, travelMinutes } from "./catalog.ts";
 import { randomId, sha256 } from "./auth.ts";
 
@@ -27,7 +27,7 @@ export async function viewCart(env: Env, user: User) {
   return {
     version: cart.version, constraints: c, problems,
     restaurant: r && { restaurant_id: r.id, name: r.name },
-    items: dishes.map(({ d, quantity, added_by }) => ({ dish_id: d.id, name: d.name, quantity, unit_price: d.price, line_total: d.price * quantity, spice_level: d.spice, veg_type: d.veg_type, added_by })),
+    items: dishes.map(({ d, quantity, added_by }) => ({ dish_id: d.id, name: d.name, quantity, unit_price: d.price, line_total: d.price * quantity, spice_level: d.spice, veg_type: d.veg_type, allergens: dishAllergens(d), added_by })),
     total: dishes.reduce((s, x) => s + x.d.price * x.quantity, 0),
     item_count: dishes.reduce((s, x) => s + x.quantity, 0),
     eta_minutes: r ? Math.max(...dishes.map((x) => x.d.prep_minutes)) + travelMinutes(user, r) : 0,

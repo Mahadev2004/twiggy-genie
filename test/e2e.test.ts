@@ -212,6 +212,17 @@ test("Genie: a vague request gets a question, and a false 'I added it' is sent b
   assert.equal((await chatTurn(BASE, token, "a dosa")).preview.total, 343);
 });
 
+test("Genie: code discloses a substitute and its allergens", async () => {
+  const token = await newToken({ ...BLR, city: "Chennai", allergens: ["shellfish"] });
+  script = [
+    () => [{ name: "search_restaurants", args: { query: "prawn curry" } }],
+    (m) => [{ name: "add_to_cart", args: { dish_id: JSON.parse(m.at(-1).content).alternatives[0].matching_dishes[0].dish_id } }],
+    () => "Added it. It is gluten free and egg-free.",
+  ];
+  const t = await chatTurn(BASE, token, "I want prawn curry");
+  assert.match(t.reply, /this is an alternative/); assert.match(t.reply, /Contains |No listed allergens/); assert.doesNotMatch(t.reply, /free/);
+});
+
 test("Genie: asks a second time above ₹2,000", async () => {
   const token = await newToken(BLR);
   script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001", quantity: 10 } }], () => "Ten dosas."];

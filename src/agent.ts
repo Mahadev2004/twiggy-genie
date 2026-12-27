@@ -1,5 +1,5 @@
 import { AppError, type Env, type User } from "./types.ts";
-import { constraintsFromText } from "./guard.ts";
+import { constraintsFromText, dropUnverifiedClaims } from "./guard.ts";
 import { issueToken } from "./auth.ts";
 import { rememberConstraints, viewCart } from "./cart.ts";
 import { favourites, listOrders, type Preview } from "./orders.ts";
@@ -69,6 +69,7 @@ RULES
 export async function chat(env: Env, user: User, message: string, loopback: (r: Request) => Promise<Response>, emit: Emit) {
   const started = Date.now(), usage: Usage = { input: 0, output: 0 };
   let toolCalls = 0, reply = "", confirmationId: string | null = null;
+  const substitutes = new Set<string>(); // dishes offered because nothing matched the request
   const note = new Map<string, string>(); // dishes seen this turn, so "the second one" can be resolved next turn
 
   const [{ results: rows }, count] = await env.DB.batch<any>([
@@ -143,12 +144,15 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
             if (!(e instanceof SyntaxError)) throw e;
             result = { ok: false, data: { code: "INVALID_INPUT", message: "Arguments were not valid JSON." } };
           }
+          for (const r of result.data.alternatives ?? []) for (const d of r.matching_dishes) substitutes.add(d.dish_id);
           for (const r of [...(result.data.restaurants ?? []), ...(result.data.alternatives ?? [])]) for (const d of r.matching_dishes) note.set(d.dish_id, `${d.name} ${rs(d.price)} at ${r.name}`);
           if (c.function.name === "cancel_order" && result.ok) emit("order", result.data);
           messages.push({ role: "tool", tool_call_id: c.id, content: JSON.stringify(result.ok ? result.data : { error: result.data }) });
         }
         continue;
       }
+      const checked = dropUnverifiedClaims(out.text, cart.constraints.allergens);
+      if (checked !== out.text.trim()) { reply = ""; emit("reset", {}); say(checked); }
       // The model is done. If it changed the cart, preview it in code, with the limit the user stated.
       const after = await viewCart(env, user);
       if (after.version !== version && after.items.length) {
@@ -171,7 +175,10 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
 
   function showPreview(p: Preview) {
     emit("preview", p);
-    say(`\n\n${p.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} from ${p.restaurant.name}: ${rs(p.total)}, about ${p.eta_minutes} minutes.${p.warnings.length ? ` ${p.warnings.join(" ")}` : ""} Say yes to order, or tell me what to change.`);
+    // Said by code, because the model sometimes swaps a dish in without mentioning it
+    if (p.items.some((i) => substitutes.has(i.dish_id))) say("\n\nNothing matched exactly what you asked for within your diet and filters, so this is an alternative.");
+    const contains = [...new Set(p.items.flatMap((i) => i.allergens))].join(", ").replaceAll("_", " ");
+    say(`\n\n${p.items.map((i) => `${i.quantity} × ${i.name}`).join(", ")} from ${p.restaurant.name}: ${rs(p.total)}, about ${p.eta_minutes} minutes. ${contains ? `Contains ${contains}.` : "No listed allergens."}${p.warnings.length ? ` ${p.warnings.join(" ")}` : ""} Say yes to order, or tell me what to change.`);
     return p.confirmation_id;
   }
   async function preview() {

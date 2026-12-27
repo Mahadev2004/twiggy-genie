@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { blockReason, canonicalAllergens, constraintsFromText, tighten } from "../src/guard.ts";
+import { blockReason, canonicalAllergens, constraintsFromText, dropUnverifiedClaims, tighten } from "../src/guard.ts";
 import { isPlainYes, isVague, limitFromText } from "../src/agent.ts";
 import { statusAt } from "../src/orders.ts";
 import type { Dish } from "../src/types.ts";
@@ -49,6 +49,13 @@ test("restrictions are read from the message", () => {
   assert.deepEqual(constraintsFromText("a dinner without dairy under 350").allergens, ["dairy"]);
   assert.deepEqual(constraintsFromText("swap it, no paneer please").allergens, []); // a dislike, not an allergy
   assert.deepEqual(constraintsFromText("egg fried rice please").allergens, []);
+});
+
+test("allergen claims the server can't back are removed", () => {
+  assert.equal(dropUnverifiedClaims("Added Veg Dum Biryani. It's ₹184 and tree-nut free.", ["soy"]), "Added Veg Dum Biryani.");
+  assert.equal(dropUnverifiedClaims("Added idli. It has no peanuts.", ["peanut"]), "Added idli. It has no peanuts.");
+  assert.equal(dropUnverifiedClaims("It's nut-free. Enjoy!", ["tree_nut"]), "Enjoy!"); // bare "nut" also claims peanut
+  assert.equal(dropUnverifiedClaims("No Chinese places are open. Try dosa?", []), "No Chinese places are open. Try dosa?");
 });
 
 test("only a plain yes counts as yes", () => {

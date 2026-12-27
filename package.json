@@ -10,6 +10,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test test/*.test.ts",
     "eval": "node evals/run.ts",
+    "eval:live": "node evals/live.ts",
     "deploy": "npm run db:remote && wrangler deploy"
   },
   "engines": {
