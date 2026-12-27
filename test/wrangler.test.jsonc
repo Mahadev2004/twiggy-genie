@@ -1,0 +1,10 @@
+// The production config with a scripted model instead of Workers AI, so tests need no Cloudflare login.
+{
+  "name": "twiggy-genie",
+  "main": "../src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "../public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/mcp"] },
+  "d1_databases": [{ "binding": "DB", "database_name": "twiggy-db", "database_id": "00000000-0000-0000-0000-000000000000", "migrations_dir": "../migrations" }],
+  "vars": { "LLM_MODEL": "scripted", "LLM_BASE_URL": "http://127.0.0.1:8798", "LLM_API_KEY": "test", "LLM_PRICE_IN": "1", "LLM_PRICE_OUT": "1" }
+}

@@ -1,0 +1,29 @@
+{
+  "name": "twiggy-genie",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "seed:build": "node scripts/build-seed.mjs",
+    "db:local": "npm run seed:build && wrangler d1 migrations apply twiggy-db --local && wrangler d1 execute twiggy-db --local --file seed.sql",
+    "db:remote": "npm run seed:build && wrangler d1 migrations apply twiggy-db --remote && wrangler d1 execute twiggy-db --remote --yes --file seed.sql",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test test/*.test.ts",
+    "eval": "node evals/run.ts",
+    "deploy": "npm run db:remote && wrangler deploy"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@cfworker/json-schema": "^4.2.0",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

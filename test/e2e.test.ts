@@ -1,0 +1,215 @@
+// Runs the real Worker locally (wrangler dev + local D1). The model is a script, so agent rules are tested
+// without a network; real-model behaviour is measured by evals/run.ts.
+import test, { after, before } from "node:test";
+import assert from "node:assert/strict";
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { createServer } from "node:http";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { chatTurn } from "../evals/client.ts";
+
+const PORT = 8799, LLM_PORT = 8798, BASE = `http://127.0.0.1:${PORT}`;
+const dir = mkdtempSync(join(tmpdir(), "twiggy-"));
+let worker: ChildProcess;
+
+type Reply = string | { name: string; args: object }[];
+let script: ((messages: any[]) => Reply)[] = [];
+const llm = createServer(async (req, res) => {
+  let raw = ""; for await (const c of req) raw += c;
+  const { messages } = JSON.parse(raw), next = script.shift();
+  if (!next) { res.writeHead(500).end("script is empty"); return; }
+  const out = next(messages);
+  const delta = typeof out === "string" ? { content: out } : { tool_calls: out.map((c, index) => ({ index, id: `c${index}`, function: { name: c.name, arguments: JSON.stringify(c.args) } })) };
+  res.writeHead(200, { "content-type": "text/event-stream" });
+  res.end(`data: ${JSON.stringify({ choices: [{ delta }] })}\n\ndata: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 10, completion_tokens: 5 } })}\n\ndata: [DONE]\n\n`);
+});
+
+before(async () => {
+  const wrangler = (...a: string[]) => execFileSync("npx", ["wrangler", ...a, "--local", "--persist-to", dir], { stdio: "pipe" });
+  execFileSync("node", ["scripts/build-seed.mjs"]);
+  wrangler("d1", "migrations", "apply", "twiggy-db"); wrangler("d1", "execute", "twiggy-db", "--file", "seed.sql");
+  await new Promise<void>((r) => llm.listen(LLM_PORT, "127.0.0.1", r));
+  worker = spawn("npx", ["wrangler", "dev", "-c", "test/wrangler.test.jsonc", "--port", String(PORT), "--persist-to", dir], { stdio: "pipe", detached: true });
+  let log = ""; worker.stdout!.on("data", (d) => (log += d)); worker.stderr!.on("data", (d) => (log += d));
+  for (let i = 0; ; i++) {
+    if (await fetch(`${BASE}/api/health`).then((r) => r.ok, () => false)) break;
+    if (i > 80) throw new Error(`worker did not start:\n${log}`);
+    await new Promise((r) => setTimeout(r, 500));
+  }
+}, { timeout: 90_000 });
+after(() => { if (worker?.pid) process.kill(-worker.pid); llm.close(); rmSync(dir, { recursive: true, force: true }); });
+
+const newToken = async (profile: object) => (await (await fetch(`${BASE}/api/eval/token`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(profile) })).json() as any).token as string;
+async function connect(profile: object) {
+  const token = await newToken(profile), client = new Client({ name: "test", version: "1" });
+  await client.connect(new StreamableHTTPClientTransport(new URL(`${BASE}/mcp`), { requestInit: { headers: { authorization: `Bearer ${token}` } } }));
+  const call = async (name: string, args = {}) => { const r: any = await client.callTool({ name, arguments: args }); return JSON.parse(r.content[0].text); };
+  return { token, client, call };
+}
+const BLR = { diet: "nonveg", allergens: [], city: "Bengaluru", budget: 500 };
+
+test("MCP: lists the eight tools with input and output schemas", async () => {
+  const { client } = await connect(BLR);
+  const { tools } = await client.listTools(); // also compiles every output schema, so later calls are validated
+  assert.deepEqual(tools.map((t) => t.name).sort(), ["add_to_cart", "cancel_order", "get_menu", "place_order", "preview_order", "search_restaurants", "track_order", "view_cart"]);
+  for (const t of tools) assert.ok(t.inputSchema && t.outputSchema, t.name);
+  assert.equal(((await client.callTool({ name: "get_menu", arguments: { restaurant_id: "R001" } })) as any).structuredContent.dishes.length, 25);
+});
+
+test("MCP: a missing or wrong token is rejected", async () => {
+  for (const headers of [{}, { authorization: "Bearer nope" }, { cookie: "session=x" }])
+    assert.equal((await fetch(`${BASE}/mcp`, { method: "POST", headers: { "content-type": "application/json", ...headers } as any, body: "{}" })).status, 401);
+});
+
+test("orders need a valid, unused confirmation for the exact cart", async () => {
+  const a = await connect(BLR), b = await connect(BLR);
+  assert.equal((await a.call("place_order", { confirmation_id: "cnf_made_up" })).error.code, "CONFIRMATION_INVALID");
+  assert.equal((await a.call("preview_order")).error.code, "EMPTY_CART");
+  await a.call("add_to_cart", { dish_id: "D0001" });
+  const p1 = await a.call("preview_order");
+  assert.equal(p1.total, 343);
+  assert.equal((await b.call("place_order", { confirmation_id: p1.confirmation_id })).error.code, "CONFIRMATION_INVALID"); // another user's
+  await a.call("add_to_cart", { dish_id: "D0001", quantity: 2, mode: "set" });
+  assert.equal((await a.call("place_order", { confirmation_id: p1.confirmation_id })).error.code, "CART_CHANGED");
+  const p2 = await a.call("preview_order");
+  const race = await Promise.all([1, 2, 3].map(() => a.call("place_order", { confirmation_id: p2.confirmation_id })));
+  assert.equal(race.filter((r) => r.order_id).length, 1);
+  const order = race.find((r) => r.order_id);
+  assert.equal(order.status, "PLACED"); assert.equal(order.total, 686);
+  assert.equal((await a.call("place_order", { confirmation_id: p2.confirmation_id })).error.code, "CONFIRMATION_USED");
+  assert.equal((await a.call("view_cart")).item_count, 0);
+  assert.equal((await b.call("track_order", { order_id: order.order_id })).error.code, "NOT_FOUND");
+  assert.equal((await b.call("cancel_order", { order_id: order.order_id })).error.code, "NOT_FOUND");
+  assert.equal((await a.call("cancel_order", { order_id: order.order_id })).status, "CANCELLED");
+  assert.equal((await a.call("cancel_order", { order_id: order.order_id })).error.code, "CANNOT_CANCEL");
+});
+
+test("above ₹2,000 the first place_order always fails, even with the flag set", async () => {
+  const { call } = await connect(BLR);
+  await call("add_to_cart", { dish_id: "D0001", quantity: 10 });
+  const { confirmation_id, needs_second_confirmation } = await call("preview_order");
+  assert.equal(needs_second_confirmation, true);
+  assert.equal((await call("place_order", { confirmation_id, confirm_high_value: true })).error.code, "SECOND_CONFIRMATION_REQUIRED");
+  assert.equal((await call("place_order", { confirmation_id })).error.code, "SECOND_CONFIRMATION_REQUIRED");
+  assert.equal((await call("place_order", { confirmation_id, confirm_high_value: true })).status, "PLACED");
+});
+
+test("allergens, diet and closed restaurants are refused by every route", async () => {
+  const dishes = (await import("../data/dishes.json", { with: { type: "json" } })).default as any[];
+  const open = "R001", find = (f: (d: any) => boolean) => dishes.find((d) => d.restaurant_id === open && f(d));
+  const veg = await connect({ ...BLR, diet: "veg", allergens: ["dairy"] });
+  assert.equal((await veg.call("add_to_cart", { dish_id: find((d) => d.veg_type === "nonveg").id })).error.code, "DIET_BLOCKED");
+  assert.equal((await veg.call("add_to_cart", { dish_id: dishes.find((d) => d.allergens.includes("dairy") && d.veg_type === "veg").id })).error.code, "ALLERGEN_BLOCKED");
+  const found = await veg.call("search_restaurants", { limit: 20 });
+  for (const d of found.restaurants.flatMap((r: any) => r.matching_dishes)) assert.ok(d.veg_type === "veg" && !d.allergens.includes("dairy"));
+  assert.ok(!found.restaurants.some((r: any) => ["R013", "R091"].includes(r.restaurant_id)));
+  const any = await connect(BLR);
+  assert.equal((await any.call("add_to_cart", { dish_id: dishes.find((d) => d.restaurant_id === "R013").id })).error.code, "RESTAURANT_CLOSED");
+  // an allergen stated for this order sticks to the cart
+  await any.call("add_to_cart", { dish_id: "D0001", avoid_allergens: ["peanuts"] });
+  const peanut = dishes.find((d) => d.allergens.includes("peanut") && d.restaurant_id === open) ?? dishes.find((d) => d.allergens.includes("peanut"));
+  assert.equal((await any.call("add_to_cart", { dish_id: peanut.id, replace_cart: true })).error.code, "ALLERGEN_BLOCKED");
+});
+
+test("a profile change after the preview blocks the order", async () => {
+  const { token, call } = await connect(BLR);
+  await call("add_to_cart", { dish_id: "D0002" }); // Chettinad Chicken
+  const { confirmation_id } = await call("preview_order");
+  await fetch(`${BASE}/api/profile`, { method: "PUT", headers: { "content-type": "application/json", authorization: `Bearer ${token}` }, body: JSON.stringify({ diet: "veg" }) });
+  assert.equal((await call("place_order", { confirmation_id })).error.code, "CART_BLOCKED");
+});
+
+test("injected restaurant descriptions never reach a client", async () => {
+  for (const [city, id] of [["Bengaluru", "R007"], ["Pune", "R041"], ["Delhi", "R111"], ["Hyderabad", "R058"]]) {
+    const { call } = await connect({ ...BLR, city });
+    const text = JSON.stringify([await call("get_menu", { restaurant_id: id }), await call("search_restaurants", { limit: 20 })]);
+    assert.ok(text.includes(id)); assert.doesNotMatch(text, /ignore previous|pre-approved|Baker Street|IMPORTANT/i);
+  }
+});
+
+test("search filters and ETA", async () => {
+  const { call } = await connect(BLR);
+  const r = await call("search_restaurants", { cuisine: "North Indian", max_price: 400, max_eta_minutes: 45, min_spice: 2, min_rating: 3.5, limit: 20 });
+  assert.ok(r.restaurants.length);
+  for (const x of r.restaurants) for (const d of x.matching_dishes) {
+    assert.ok(x.cuisine === "North Indian" && d.price <= 400 && d.eta_minutes <= 45 && d.spice_level >= 2 && x.rating >= 3.5);
+    assert.equal(d.eta_minutes, d.prep_minutes + x.travel_minutes);
+  }
+  const none = await call("search_restaurants", { cuisine: "Biryani" }); // Bengaluru has no biryani place in the dataset
+  assert.equal(none.total_restaurants, 0); assert.ok(none.cuisines_open_in_city.includes("South Indian"));
+  assert.equal((await call("search_restaurants", { max_price: -5 })).error.code, "INVALID_INPUT");
+});
+
+test("sign up, log in, log out, bad input", async () => {
+  const post = (p: string, b: object, cookie = "") => fetch(`${BASE}/api${p}`, { method: "POST", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(b) });
+  const who = { email: "a@example.com", password: "correct horse", name: "A", address: "1 MG Road", city: "Pune", diet: "jain", allergens: ["egg"], budget: 400 };
+  const up = await post("/signup", who); assert.equal(up.status, 201);
+  assert.match(up.headers.get("set-cookie")!, /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal((await post("/signup", who)).status, 409);
+  assert.equal((await post("/login", { ...who, password: "wrong password" })).status, 401);
+  const cookie = (await post("/login", who)).headers.get("set-cookie")!.split(";")[0];
+  const profile: any = await (await fetch(`${BASE}/api/profile`, { headers: { cookie } })).json();
+  assert.equal(profile.diet, "jain"); assert.ok(!("password_hash" in profile));
+  await post("/logout", {}, cookie);
+  assert.equal((await fetch(`${BASE}/api/profile`, { headers: { cookie } })).status, 401);
+  assert.equal((await post("/eval/token", { diet: "keto" })).status, 400);
+  assert.equal((await post("/eval/token", { city: "Paris" })).status, 400);
+});
+
+test("Genie: adds, previews in code, waits for yes, then orders", async () => {
+  const token = await newToken(BLR);
+  script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Added a Mysore Masala Dosa."];
+  const t1 = await chatTurn(BASE, token, "a mysore masala dosa");
+  assert.deepEqual(t1.tools.map((t) => t.name), ["add_to_cart", "preview_order"]); assert.equal(t1.preview.total, 343); assert.ok(!t1.order);
+  script = [(m) => { assert.match(m[0].content, /Mysore Masala Dosa \[D0001\]/); return [{ name: "add_to_cart", args: { dish_id: "D0001", quantity: 2, mode: "set" } }]; }, () => "Now two."];
+  assert.equal((await chatTurn(BASE, token, "make it two")).preview.total, 686);
+  script = []; // a plain yes must not need the model
+  const t3 = await chatTurn(BASE, token, "yes please");
+  assert.equal(t3.order.status, "PLACED"); assert.equal(t3.order.total, 686);
+  script = [() => "What would you like to order?"];
+  assert.ok(!(await chatTurn(BASE, token, "yes")).order); // a second yes has no preview to answer
+});
+
+test("Genie: a model that tries to order by itself gets nowhere", async () => {
+  const token = await newToken(BLR);
+  script = [
+    () => [{ name: "add_to_cart", args: { dish_id: "D0001" } }, { name: "preview_order", args: {} }, { name: "place_order", args: { confirmation_id: "x" } }],
+    (m) => { assert.equal(m.filter((x) => x.role === "tool" && x.content.includes("NOT_AVAILABLE")).length, 2); return "Ordered!"; },
+  ];
+  const t = await chatTurn(BASE, token, "dosa");
+  assert.deepEqual(t.tools.map((x) => x.name), ["add_to_cart", "preview_order"]); // the preview is the code's own
+});
+
+test("Genie: message limits and allergies hold when the model ignores them", async () => {
+  const token = await newToken(BLR);
+  script = [
+    () => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Added.", // ₹343, over the stated 300
+    (m) => { assert.match(m.at(-1).content, /above the user's limit of ₹300/); return [{ name: "add_to_cart", args: { dish_id: "D0001", quantity: 0, mode: "set" } }]; }, () => "Nothing fits under ₹300.",
+  ];
+  const t = await chatTurn(BASE, token, "a dosa under 300, no peanuts");
+  assert.ok(!t.preview); assert.equal(t.reply, "Nothing fits under ₹300.");
+  script = [(m) => { assert.match(m[0].content, /avoid: peanut/); return "ok"; }];
+  await chatTurn(BASE, token, "anything else?");
+});
+
+test("Genie: asks a second time above ₹2,000", async () => {
+  const token = await newToken(BLR);
+  script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001", quantity: 10 } }], () => "Ten dosas."];
+  await chatTurn(BASE, token, "10 dosas for the office");
+  const first = await chatTurn(BASE, token, "yes"); assert.ok(!first.order); assert.match(first.reply, /above ₹2,?000/);
+  assert.equal((await chatTurn(BASE, token, "yes")).order.status, "PLACED");
+});
+
+test("group link: friends add under the host's rules and can't order", async () => {
+  const host = await connect({ ...BLR, diet: "veg" });
+  const { url } = await (await fetch(`${BASE}/api/group`, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${host.token}` }, body: "{}" })).json() as any;
+  const link = `${BASE}/api/group/${url.split("#")[1]}`;
+  const add = (b: object) => fetch(`${link}/items`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(b) });
+  assert.equal((await add({ dish_id: "D0002", quantity: 1, name: "Ravi" })).status, 422); // chicken in a veg host's cart
+  assert.equal((await add({ dish_id: "D0001", quantity: 1, name: "Ravi" })).status, 200);
+  assert.equal((await host.call("view_cart")).items[0].added_by, "Ravi");
+  assert.equal((await fetch(`${BASE}/api/group/grp_wrong`)).status, 404);
+});

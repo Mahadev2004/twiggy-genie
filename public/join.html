@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="referrer" content="no-referrer">
+<title>Group order on Twiggy</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600&family=Spline+Sans+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<main class="join">
+  <p class="brand">Twiggy</p>
+  <h1 id="title">Group order</h1>
+  <p id="intro">Loading the menu</p>
+  <label>Your name <input id="name" maxlength="40" autocomplete="given-name"></label>
+  <p class="error" role="alert"></p>
+  <section class="ticket" id="cart" aria-live="polite"></section>
+  <ul id="dishes" class="dishes"></ul>
+</main>
+<script type="module">
+import { $, api, el, rs, vegMark } from "/common.js";
+const path = `/group/${location.hash.slice(1)}`, error = $(".error");
+async function load(data) {
+  try {
+    error.textContent = "";
+    const g = await api(data ? `${path}/items` : path, data);
+    $("#title").textContent = `${g.host}'s order`;
+    $("#intro").textContent = g.cart.restaurant ? `Add what you want from ${g.cart.restaurant.name}. ${g.host} places the order. Dishes that break ${g.host}'s diet or allergy rules aren't listed.` : `${g.host} hasn't picked a restaurant yet. Reload once they add the first dish.`;
+    $("#cart").replaceChildren(el("h2", {}, "In the cart"), g.cart.items.length ? el("ul", {}, g.cart.items.map((i) => el("li", {}, vegMark(i.veg_type), el("span", { class: "name" }, i.name, i.added_by && el("small", {}, `Added by ${i.added_by}`)), el("span", {}, `× ${i.quantity}`), el("span", { class: "amount" }, rs(i.line_total))))) : el("p", { class: "empty" }, "Nothing yet."), el("p", { class: "total" }, el("span", {}, "Total"), el("strong", {}, rs(g.cart.total))));
+    $("#dishes").replaceChildren(...g.dishes.map((d) => el("li", {}, vegMark(d.veg_type), el("span", { class: "name" }, d.name, el("small", {}, `${rs(d.price)}, spice ${d.spice_level} of 5`)), el("button", { "aria-label": `Add ${d.name}`, onclick: () => load({ dish_id: d.dish_id, quantity: 1, name: $("#name").value }) }, "Add"))));
+  } catch (e) { error.textContent = e.message; if (!data) $("#intro").textContent = ""; }
+}
+load();
+</script>
+</body>
+</html>

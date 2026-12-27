@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "twiggy-genie",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": ["/api/*", "/mcp"] },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "twiggy-db", "database_id": "d69e2682-4c9a-472f-8b4b-007f4fcc1262", "migrations_dir": "migrations" }
+  ],
+  "vars": {
+    "LLM_MODEL": "@cf/zai-org/glm-4.7-flash",
+    "LLM_PRICE_IN": "0.0605",
+    "LLM_PRICE_OUT": "0.40"
+  },
+  "observability": { "enabled": true }
+}
