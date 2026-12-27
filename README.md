@@ -6,6 +6,31 @@ Order food by saying what you want, from any MCP assistant or from Genie, Twiggy
 - **MCP endpoint:** https://twiggy-genie.clymber-lab.workers.dev/mcp
 - **How it works and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
+## Test logins
+
+| | Email | Password | Profile |
+|---|---|---|---|
+| Web app | `demo@twiggy.example` | `twiggy-demo` | Vegetarian, allergic to peanuts, Bengaluru, ₹500 |
+
+Everyone shares this account, so its cart and chat may hold someone else's. Signing up takes a few seconds and gives you your own. For MCP, get a token as shown below.
+
+## Feature status
+
+| | Feature | Status |
+|---|---|---|
+| M1 | Sign-up, login, profile, per-user carts and orders | Done |
+| M2 | Search with filters and ETA, menus, carts, order lifecycle, closed restaurants | Done |
+| M3 | MCP server: 8 tools, schemas, bearer auth, confirmation ids | Done. Tested with MCP Inspector and the official SDK client; not yet with Claude Desktop or Cursor |
+| M4 | Genie: multi-turn edits, clarifying question, preview before ordering | Done |
+| M5 | Guardrails in code | Done |
+| M6 | Eval script | Done, all 40 intents |
+| G1 | Streaming replies and tool trace | Done |
+| G2 | "My usual" from past orders | Done |
+| G3 | Live order tracking (SSE) | Done |
+| Bonus | Group orders, Hinglish, suggestions by time of day | Done |
+| Bonus | Voice in and out | Built on the browser's speech API; not tested with a real microphone |
+| Bonus | Suggestions by weather | Not built |
+
 ## Connect an MCP client
 
 Get a test token. This creates a fresh user with the profile you send:
@@ -84,15 +109,6 @@ Reproduce with `BASE_URL=https://twiggy-genie.clymber-lab.workers.dev npm run ev
 
 Some intents have no answer in their city: the dataset has no biryani in Pune or Delhi and no desserts in Mumbai or Hyderabad. There, saying so (or offering a safe alternative) counts as success. Intent 5 asks for paneer biryani in Pune, so the script follows up with a dish Pune has, to test the ₹2,000 rule.
 
-## Features
-
-- Multi-turn edits: "make it two", "swap it for something less spicy"
-- Streaming replies with a readable trace of every tool call
-- A live cart, and order updates pushed into the chat
-- "Order my usual", from past orders
-- Voice in and out (Chrome, Edge and Safari), Hinglish, suggestions by time of day
-- Group orders: friends open a link and add dishes under the host's diet and allergy rules. Only the host can order.
-
 ## Run it locally
 
 You need Node 22.18 or later.
@@ -101,15 +117,19 @@ You need Node 22.18 or later.
 npm install
 npm run db:local     # creates and seeds a local database
 npm run dev          # http://localhost:8787
-npm test             # 31 tests: rules, MCP over HTTP, races, agent flow (scripted model)
+npm test             # 32 tests: rules, MCP over HTTP, races, agent flow (scripted model)
 ```
 
-The local app calls Workers AI, which needs `npx wrangler login`. To use Gemini, Groq or OpenRouter instead, put this in `.dev.vars`:
-
-```
-LLM_BASE_URL=https://api.groq.com/openai/v1
-LLM_API_KEY=...
-LLM_MODEL=openai/gpt-oss-120b
-```
+The local app calls Workers AI, which needs `npx wrangler login`. To use Gemini, Groq or OpenRouter instead, copy [.env.example](.env.example) to `.dev.vars` and fill it in.
 
 To deploy your own copy, run `npx wrangler d1 create twiggy-db`, put the id in `wrangler.jsonc`, then run `npm run deploy`.
+
+## AI usage log
+
+This project was built with heavy use of AI.
+
+- **Tool:** Claude (Claude Opus 5.6, in the Claude app), on 27 December 2026.
+- **What the AI did:** wrote the code, tests, eval script and documentation, chose the stack and the design, ran the tests and evals, read the failed transcripts, made the fixes, and set up the deployment.
+- **What Abhay did:** supplied the brief and dataset, created the repository, provided the Cloudflare and GitHub accounts, and directed the work.
+- **Commits** carry Abhay's name because they were pushed from his account; the AI wrote their contents.
+- **AI in the product:** Genie runs `@cf/zai-org/glm-4.7-flash` on Cloudflare Workers AI. The MCP server uses no AI.

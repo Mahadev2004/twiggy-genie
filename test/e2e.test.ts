@@ -168,6 +168,13 @@ test("sign up, log in, log out, bad input", async () => {
   assert.equal((await post("/eval/token", { city: "Paris" })).status, 400);
 });
 
+test("the README's demo login works", async () => {
+  const login = await fetch(`${BASE}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email: "demo@twiggy.example", password: "twiggy-demo" }) });
+  assert.equal(login.status, 200);
+  const profile: any = await (await fetch(`${BASE}/api/profile`, { headers: { cookie: login.headers.get("set-cookie")!.split(";")[0] } })).json();
+  assert.deepEqual([profile.city, profile.diet, profile.allergens], ["Bengaluru", "veg", ["peanut"]]);
+});
+
 test("Genie: adds, previews in code, waits for yes, then orders", async () => {
   const token = await newToken(BLR);
   script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Added a Mysore Masala Dosa."];

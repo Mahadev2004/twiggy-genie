@@ -26,6 +26,42 @@ flowchart LR
 
 Genie is an ordinary MCP client of the same `/mcp` endpoint, so it has no private route around the rules.
 
+## Data model
+
+```mermaid
+erDiagram
+  users ||--o{ tokens : "signs in with"
+  users ||--|| carts : has
+  users ||--o{ confirmations : previews
+  users ||--o{ orders : places
+  users ||--o{ messages : chats
+  users ||--o{ group_links : shares
+  restaurants ||--o{ dishes : sells
+  restaurants ||--o{ orders : receives
+  carts ||--o{ cart_items : holds
+  dishes ||--o{ cart_items : "added as"
+  confirmations ||--o| orders : "used once by"
+```
+
+- `carts.version` goes up on every change, and `confirmations.cart_version` pins a preview to one version.
+- `carts.avoid_allergens` and `carts.diet` hold restrictions stated for this order only.
+- `orders.items` is a snapshot, so a later price change doesn't rewrite past orders.
+- `tokens` and `group_links` store hashes, never the token itself.
+- `messages` keeps the model's words and the app's words in separate columns.
+
+The full schema is in [migrations/](migrations/).
+
+## Trade-offs
+
+| Choice | Gained | Given up |
+|---|---|---|
+| One Worker with D1 | One deploy, nothing to keep running | SQLite only, and no geo or full-text search; search scans one city's dishes |
+| A small, cheap model with rules in code | About $0.001 a task and 2-second replies | More code around the model, and it still varies between runs |
+| Status computed from time | No background jobs, always consistent | A real kitchen would need events and stored status |
+| Bearer tokens for MCP | Simple, and what the brief asks for | No OAuth, so claude.ai's web connector can't sign in |
+| Never sending descriptions to the model | Injection in them can't work | Genie can't quote a restaurant's description |
+| Blocking allergens by name as well as label | Catches unlabelled dishes | A misleading name could block a safe dish |
+
 ## Decisions
 
 ### The confirmation id lives in code
