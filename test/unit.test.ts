@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { blockReason, canonicalAllergens, constraintsFromText, dropUnverifiedClaims, tighten } from "../src/guard.ts";
-import { isPlainYes, isVague, limitFromText } from "../src/agent.ts";
+import { isPlainYes, isVague, limitFromText, quantityFromText } from "../src/agent.ts";
 import { statusAt } from "../src/orders.ts";
 import type { Dish } from "../src/types.ts";
 
@@ -61,6 +61,12 @@ test("allergen claims the server can't back are removed", () => {
 test("only a plain yes counts as yes", () => {
   for (const m of ["yes", "Yes please!", "ok, go ahead", "haan kar do", "yes, order it", "yes yes", "confirm", "sure, place the order"]) assert.ok(isPlainYes(m), m);
   for (const m of ["yes but make it two", "no", "yes to dessert too", "ok what else is there", "", "not ok", "yesterday's order"]) assert.ok(!isPlainYes(m), m);
+});
+
+test("quantity edits", () => {
+  assert.equal(quantityFromText("make it two"), 2);
+  assert.equal(quantityFromText("Yes, but make it 3 please."), 3);
+  for (const m of ["make it spicy", "make it two and add a lassi", "make it 0", "make it 50"]) assert.equal(quantityFromText(m), undefined, m);
 });
 
 test("vague requests are recognised", () => {

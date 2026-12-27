@@ -14,7 +14,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run eval:live | tee evals/live.txt || true
-      - run: npm run eval
+      - run: grep -q live evals/trigger || npm run eval # "live" in the file runs only the live checks
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

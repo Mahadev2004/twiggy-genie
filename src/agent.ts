@@ -34,6 +34,14 @@ export const isVague = (m: string) => m.toLowerCase().replaceAll("'", "").split(
 
 /** Claims about the cart or an order. True only if a tool did it this turn, so they are checked against what happened. */
 const ACTION_CLAIM = /\border(?:\s+(?:is|has been|was|now))?\s+(?:placed|confirmed)\b|\b(?:added|adding|swapped|updated|changed|replaced|removed)\b|\bi(?:'ll| will) (?:add|swap|update|change)\b|\d+ × /i;
+const EDIT_REQUEST = /\b(?:make|change|swap|replace|add|remove|less|more|instead|only|without|badal|hata)\b/i;
+const NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+/** "make it two", "yes but make it 3 please" -> the quantity. Only when that is the whole message. */
+export function quantityFromText(m: string): number | undefined {
+  const w = m.toLowerCase().trim().match(/^(?:(?:yes|ok|okay|no|actually|but|and|please)[\s,]+)*make (?:it|that) (\d{1,2}|[a-z]+)(?:[\s,]+(?:please|instead|then))*[.!]*$/)?.[1];
+  const n = w ? (/^\d/.test(w) ? Number(w) : NUMBERS.indexOf(w)) : -1;
+  return n >= 1 && n <= 20 ? n : undefined;
+}
 /** The app writes this line itself, after a real preview. */
 const withoutYesPrompt = (t: string) => t.split(/(?<=[.!?])(?=\s)/).filter((s) => !/\bsay yes\b|\breply yes\b/i.test(s)).join("").trim();
 
@@ -56,7 +64,7 @@ ASK OR ACT
 - "for two" means quantity 2. "my usual" means the usual dishes above.
 
 EDITS
-- "make it two": add_to_cart with the cart's dish_id, mode "set", quantity 2.
+- Quantity: add_to_cart with the cart's dish_id, mode "set" and the new quantity.
 - Swap: call get_menu for the cart's restaurant, pick a replacement from it, add_to_cart the new dish, then add_to_cart the old one with mode "set", quantity 0. A swap needs these calls; describing it changes nothing. "Less spicy" means a max_spice below the current dish's spice.
 - One order is one restaurant. If a tool returns DIFFERENT_RESTAURANT, ask before replacing the cart, unless the user already asked for something new instead.
 
@@ -99,7 +107,15 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
     return r;
   };
 
-  if (shown && isPlainYes(message)) {
+  const plainYes = isPlainYes(message), quantity = quantityFromText(message);
+  const now = plainYes || quantity ? await viewCart(env, user) : null;
+  const lastSaid = `${history.at(-1)?.content}${history.at(-1)?.app_text}`;
+  if (quantity && now!.items.length === 1) {
+    const r = await use("add_to_cart", { dish_id: now!.items[0].dish_id, quantity, mode: "set" });
+    if (r.ok) confirmationId = await preview(); else appSay(r.data.message);
+  } else if (!shown && plainYes && now!.items.length && !lastSaid.includes("?")) {
+    confirmationId = await preview(); // a yes, but to no preview: show one, don't order
+  } else if (shown && plainYes) {
     // The only path to an order. A preview that needs a second yes was marked by the server on the first one.
     const pending = await env.DB.prepare("SELECT challenged_at FROM confirmations WHERE id = ? AND user_id = ?").bind(shown, user.id).first<{ challenged_at: number | null }>();
     const r = await use("place_order", { confirmation_id: shown, ...(pending?.challenged_at ? { confirm_high_value: true } : {}) });
@@ -127,7 +143,7 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
     const version = cart.version;
     let repaired = false, cancelled = false;
     // Nothing to search for: ask in code. After Genie's own question, "anything" is an answer, not a vague request.
-    const ask = !cart.items.length && isVague(message) && !`${history.at(-1)?.content}${history.at(-1)?.app_text}`.includes("?");
+    const ask = !cart.items.length && isVague(message) && !lastSaid.includes("?");
     if (ask) {
       const { results } = await env.DB.prepare("SELECT DISTINCT cuisine FROM restaurants WHERE city = ? AND is_open = 1 ORDER BY cuisine").bind(user.city).all<{ cuisine: string }>();
       appSay(`What are you in the mood for? Open near you: ${results.map((r) => r.cuisine).join(", ")}. A dish, a taste or a budget works too.`);
@@ -174,7 +190,8 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
           messages.push({ role: "assistant", content: out.text }, { role: "user", content: `[app] The preview failed: ${r.data.message} Fix the cart with the tools, or tell the user.` });
           continue;
         } else appSay(r.data.message);
-      } else if (after.version === version && !cancelled && ACTION_CLAIM.test(out.text)) {
+      } else if (after.version === version && !cancelled
+        && (ACTION_CLAIM.test(out.text) || (cart.items.length && !toolCalls && EDIT_REQUEST.test(message) && !out.text.includes("?")))) {
         retract();
         if (!repaired) {
           repaired = true;
@@ -198,6 +215,7 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
   }
   async function preview() {
     const r = await use("preview_order", {});
+    if (!r.ok) appSay(r.data.message);
     return r.ok ? showPreview(r.data) : null;
   }
 

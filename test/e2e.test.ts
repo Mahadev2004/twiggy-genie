@@ -173,9 +173,9 @@ test("Genie: adds, previews in code, waits for yes, then orders", async () => {
   script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Added a Mysore Masala Dosa."];
   const t1 = await chatTurn(BASE, token, "a mysore masala dosa");
   assert.deepEqual(t1.tools.map((t) => t.name), ["add_to_cart", "preview_order"]); assert.equal(t1.preview.total, 343); assert.ok(!t1.order);
-  script = [(m) => { assert.match(m[0].content, /Mysore Masala Dosa \[D0001\]/); return [{ name: "add_to_cart", args: { dish_id: "D0001", quantity: 2, mode: "set" } }]; }, () => "Now two."];
-  assert.equal((await chatTurn(BASE, token, "make it two")).preview.total, 686);
-  script = []; // a plain yes must not need the model
+  script = []; // neither a quantity change nor a plain yes needs the model
+  const t2 = await chatTurn(BASE, token, "yes but make it two");
+  assert.equal(t2.preview.total, 686); assert.ok(!t2.order);
   const t3 = await chatTurn(BASE, token, "yes please");
   assert.equal(t3.order.status, "PLACED"); assert.equal(t3.order.total, 686);
   script = [() => "What would you like to order?"];
@@ -225,6 +225,9 @@ test("Genie: a model that only pretends to act is corrected, and never sees the 
   const t2 = await chatTurn(BASE, token, "swap it for something else");
   assert.equal(t2.reply, "I couldn't make that change, so your cart is as it was. Could you name the dish you want?"); assert.ok(!t2.preview);
   const history: any = await (await fetch(`${BASE}/api/chat`, { headers: { authorization: `Bearer ${token}` } })).json();
+  script = [() => "Which dish?"];
+  const t3 = await chatTurn(BASE, token, "yes"); // that reply asked a question, so this goes to the model
+  assert.ok(!t3.order);
   assert.match(history[1].content, /^Here you go\.\n\n1 × Mysore/); // the user still sees both after a reload
 });
 
