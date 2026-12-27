@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { blockReason, canonicalAllergens, constraintsFromText, dropUnverifiedClaims, tighten } from "../src/guard.ts";
-import { isPlainYes, isVague, limitFromText, quantityFromText } from "../src/agent.ts";
+import { commandFromText, isPlainYes, isVague, limitFromText, quantityFromText } from "../src/agent.ts";
 import { statusAt } from "../src/orders.ts";
 import type { Dish } from "../src/types.ts";
 
@@ -61,6 +61,14 @@ test("allergen claims the server can't back are removed", () => {
 test("only a plain yes counts as yes", () => {
   for (const m of ["yes", "Yes please!", "ok, go ahead", "haan kar do", "yes, order it", "yes yes", "confirm", "sure, place the order"]) assert.ok(isPlainYes(m), m);
   for (const m of ["yes but make it two", "no", "yes to dessert too", "ok what else is there", "", "not ok", "yesterday's order"]) assert.ok(!isPlainYes(m), m);
+});
+
+test("commands", () => {
+  assert.equal(commandFromText("Cancel my order please"), "cancel");
+  assert.equal(commandFromText("where is my order?"), "track");
+  assert.equal(commandFromText("order my usual"), "usual");
+  assert.equal(commandFromText("My usual from Chaat Hub 1"), "usual");
+  for (const m of ["cancel the dosa", "order biryani", "not my usual, something new", "don't cancel my order"]) assert.equal(commandFromText(m), undefined, m);
 });
 
 test("quantity edits", () => {

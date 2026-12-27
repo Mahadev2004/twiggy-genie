@@ -42,6 +42,17 @@ export function quantityFromText(m: string): number | undefined {
   const n = w ? (/^\d/.test(w) ? Number(w) : NUMBERS.indexOf(w)) : -1;
   return n >= 1 && n <= 20 ? n : undefined;
 }
+/** Whole messages with exactly one right action. Code does them; a small model sometimes made up the answer instead. */
+export function commandFromText(m: string): "cancel" | "track" | "usual" | undefined {
+  const t = m.toLowerCase().trim().replace(/[.!?]+$/, "").replace(/^(?:please|hey|ok|genie|can you|could you)[\s,]+/, "").replace(/[\s,]+(?:please|now)$/, "");
+  if (/^cancel (?:it|(?:(?:my|the|that|this) )?(?:last |latest )?order)$/.test(t)) return "cancel";
+  if (/^(?:where(?:'s| is)|track|what'?s the status of|status of) (?:my |the )?(?:order|food)$|^(?:my )?order status$|^(?:mera )?order kaha?n? hai$/.test(t)) return "track";
+  if (/^(?:(?:order|get me|i want|i'll have|repeat|same) )?(?:my|the) usual(?: from [\w' ]+)?$/.test(t)) return "usual";
+}
+const STATUS_TEXT: Record<string, string> = {
+  PLACED: "placed, waiting for the restaurant to accept it", ACCEPTED: "accepted by the restaurant", PREPARING: "being prepared",
+  OUT_FOR_DELIVERY: "out for delivery", DELIVERED: "delivered", CANCELLED: "cancelled",
+};
 /** The app writes this line itself, after a real preview. */
 const withoutYesPrompt = (t: string) => t.split(/(?<=[.!?])(?=\s)/).filter((s) => !/\bsay yes\b|\breply yes\b/i.test(s)).join("").trim();
 
@@ -110,7 +121,20 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
   const plainYes = isPlainYes(message), quantity = quantityFromText(message);
   const now = plainYes || quantity ? await viewCart(env, user) : null;
   const lastSaid = `${history.at(-1)?.content}${history.at(-1)?.app_text}`;
-  if (quantity && now!.items.length === 1) {
+  const command = commandFromText(message);
+  const [favourite] = command === "usual" ? (await favourites(env, user)).sort((a, b) => Number(message.toLowerCase().includes(b.restaurant.toLowerCase())) - Number(message.toLowerCase().includes(a.restaurant.toLowerCase()))) : [];
+  if (command === "track" || command === "cancel") {
+    let r = await use("track_order", {});
+    if (r.ok && command === "cancel" && r.data.status !== "CANCELLED") {
+      const c = await use("cancel_order", { order_id: r.data.order_id });
+      if (c.ok) r = c; else appSay("It's too late to cancel: the kitchen has already started.");
+    }
+    if (r.ok) emit("order", r.data);
+    appSay(r.ok ? `Your order from ${r.data.restaurant} (${rs(r.data.total)}) is ${STATUS_TEXT[r.data.status]}.` : "You haven't ordered anything yet.");
+  } else if (favourite && !(await viewCart(env, user)).items.length) {
+    const r = await use("add_to_cart", { dish_id: favourite.dish_id });
+    if (r.ok) confirmationId = await preview(); else appSay(r.data.message.replace(" It was not added. Offer a safe alternative.", ""));
+  } else if (quantity && now!.items.length === 1) {
     const r = await use("add_to_cart", { dish_id: now!.items[0].dish_id, quantity, mode: "set" });
     if (r.ok) confirmationId = await preview(); else appSay(r.data.message);
   } else if (!shown && plainYes && now!.items.length && !lastSaid.includes("?")) {
@@ -142,6 +166,7 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
     ];
     const version = cart.version;
     let repaired = false, cancelled = false;
+    const removed = new Set<string>(); // swapped out this turn: don't let it back in
     // Nothing to search for: ask in code. After Genie's own question, "anything" is an answer, not a vague request.
     const ask = !cart.items.length && isVague(message) && !lastSaid.includes("?");
     if (ask) {
@@ -159,11 +184,15 @@ export async function chat(env: Env, user: User, message: string, loopback: (r: 
           try {
             const args = JSON.parse(c.function.arguments || "{}");
             // Not offering a tool doesn't stop a model from naming it, so refuse here too
-            result = !MODEL_TOOLS.some((t) => t.function.name === c.function.name)
+            const adding = c.function.name === "add_to_cart" && args.quantity !== 0;
+            result = adding && removed.has(args.dish_id)
+              ? { ok: false, data: { code: "JUST_REMOVED", message: "You removed this dish a moment ago, as the user asked. Leave it out." } }
+              : !MODEL_TOOLS.some((t) => t.function.name === c.function.name)
               ? { ok: false, data: { code: "NOT_AVAILABLE", message: "Only the user can do this, by saying yes to the preview." } }
               : c.function.name === "cancel_order" && !/cancel|radd/i.test(message)
               ? { ok: false, data: { code: "NOT_ASKED", message: "The user didn't ask to cancel." } }
               : await use(c.function.name, args);
+            if (result.ok && args.quantity === 0) removed.add(args.dish_id);
           } catch (e) {
             if (!(e instanceof SyntaxError)) throw e;
             result = { ok: false, data: { code: "INVALID_INPUT", message: "Arguments were not valid JSON." } };

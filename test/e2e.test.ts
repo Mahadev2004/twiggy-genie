@@ -213,6 +213,24 @@ test("Genie: a vague request gets a question, and a false 'I added it' is sent b
   assert.equal((await chatTurn(BASE, token, "a dosa")).preview.total, 343);
 });
 
+test("Genie: track, cancel and my usual need no model; a swapped-out dish stays out", async () => {
+  const token = await newToken(BLR);
+  script = [];
+  assert.match((await chatTurn(BASE, token, "where is my order?")).reply, /haven't ordered/);
+  script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Added."];
+  await chatTurn(BASE, token, "mysore masala dosa");
+  script = [
+    () => [{ name: "add_to_cart", args: { dish_id: "D0002" } }, { name: "add_to_cart", args: { dish_id: "D0001", quantity: 0, mode: "set" } }, { name: "add_to_cart", args: { dish_id: "D0001" } }],
+    () => "Swapped.",
+  ];
+  const swap = await chatTurn(BASE, token, "swap it for chicken");
+  assert.deepEqual(swap.preview.items.map((i: any) => i.dish_id), ["D0002"]);
+  await chatTurn(BASE, token, "yes");
+  assert.match((await chatTurn(BASE, token, "where is my order?")).reply, /waiting for the restaurant/);
+  assert.equal((await chatTurn(BASE, token, "order my usual")).preview.items[0].dish_id, "D0002");
+  assert.equal((await chatTurn(BASE, token, "cancel my order")).order.status, "CANCELLED");
+});
+
 test("Genie: a model that only pretends to act is corrected, and never sees the app's own lines", async () => {
   const token = await newToken(BLR);
   script = [() => [{ name: "add_to_cart", args: { dish_id: "D0001" } }], () => "Here you go. Say yes to order."];
