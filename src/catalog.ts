@@ -33,7 +33,9 @@ export interface SearchInput {
   sort_by?: "relevance" | "rating" | "price" | "eta"; limit?: number;
 }
 
-const STOP = new Set("a an the some something anything food dish dishes meal order me with and or of for from in under please good nice best veg vegetarian spicy mild restaurant restaurants".split(" "));
+// Words that describe the request, not a dish. Models put them in `query` ("jain gluten free", "vegetarian dinner"),
+// but diet, allergens, spice and price have their own filters, and no dish name contains "dinner".
+const NOISE = new Set("a an the some something anything any food dish dishes meal meals order me i want get with without and or of for from in under below no not please good nice best tasty top veg vegetarian vegan jain eggetarian nonveg non spicy mild light quick fast cheap restaurant restaurants breakfast lunch dinner snack snacks evening free gluten dairy nut nuts peanut peanuts soy lactose allergy allergic safe option options".split(" "));
 const stem = (w: string) => (w.length > 4 ? w.replace(/(?:es|s)$/, "") : w);
 
 export async function search(env: Env, user: User, c: Constraints, q: SearchInput) {
@@ -43,12 +45,12 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
       WHERE r.city = ?1 AND d.price BETWEEN ?2 AND ?3 AND d.spice BETWEEN ?4 AND ?5 AND (?6 = 0 OR d.veg_type = 'veg')`)
       .bind(user.city, q.min_price ?? 0, q.max_price ?? 1e9, q.min_spice ?? 0, q.max_spice ?? 99, q.veg_only || c.diet === "veg" || c.diet === "jain" ? 1 : 0),
   ]);
-  const words = (q.query ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map(stem);
+  const words = (q.query ?? "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !NOISE.has(w)).map(stem);
   const places = new Map<string, { r: Restaurant; travel: number; dishes: { d: Dish; score: number }[] }>();
   for (const r of rs.results as Restaurant[]) {
     if ((q.open_only === false || r.is_open) && (!q.cuisine || r.cuisine === q.cuisine)) places.set(r.id, { r, travel: travelMinutes(user, r), dishes: [] });
   }
-  let excluded = 0;
+  let excluded = 0, exact = !words.length;
   for (const row of ds.results as DishRow[]) {
     const p = places.get(row.restaurant_id);
     if (!p || (q.max_eta_minutes && row.prep_minutes + p.travel > q.max_eta_minutes)) continue;
@@ -58,6 +60,7 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
     if (words.length && !hits) continue;
     const d = toDish(row);
     if (blockReason(d, c)) { excluded++; continue; }
+    exact ||= hits === words.length;
     p.dishes.push({ d, score: inName * 10 + (words.length && hits === words.length ? 15 : 0) + hits * 4 + d.rating });
   }
   const sort = q.sort_by ?? "relevance";
@@ -66,6 +69,11 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
   const found = [...places.values()].filter((p) => p.dishes.length);
   for (const p of found) p.dishes.sort((a, b) => key(p, b) - key(p, a) || b.d.rating - a.d.rating);
   found.sort((a, b) => key(b, b.dishes[0]) - key(a, a.dishes[0]) || b.r.rating - a.r.rating);
+  const cuisines_open_in_city = [...new Set((rs.results as Restaurant[]).filter((r) => r.is_open).map((r) => r.cuisine))].sort();
+  const hint = !found.length
+    ? excluded ? "Every match was ruled out for diet or allergens. Search again without `query` and `cuisine` for a safe alternative, and tell the user why."
+      : `Nothing in ${user.city} matches. Search again with fewer filters or a cuisine from cuisines_open_in_city, and tell the user.`
+    : !exact ? `No dish or restaurant matches all of "${words.join(" ")}"${excluded ? " that is safe for this user" : ""}. These are only partial matches: tell the user, don't present them as what they asked for.` : "";
   return {
     restaurants: found.slice(0, q.limit ?? 5).map((p) => ({
       ...restaurantView(p.r, p.travel),
@@ -73,8 +81,7 @@ export async function search(env: Env, user: User, c: Constraints, q: SearchInpu
     })),
     total_restaurants: found.length,
     excluded_for_safety: excluded,
-    // so a caller can suggest something real when the city has no biryani at all
-    cuisines_open_in_city: [...new Set((rs.results as Restaurant[]).filter((r) => r.is_open).map((r) => r.cuisine))].sort(),
+    cuisines_open_in_city, hint,
   };
 }
 

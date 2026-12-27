@@ -139,7 +139,12 @@ test("search filters and ETA", async () => {
     assert.equal(d.eta_minutes, d.prep_minutes + x.travel_minutes);
   }
   const none = await call("search_restaurants", { cuisine: "Biryani" }); // Bengaluru has no biryani place in the dataset
-  assert.equal(none.total_restaurants, 0); assert.ok(none.cuisines_open_in_city.includes("South Indian"));
+  assert.equal(none.total_restaurants, 0); assert.match(none.hint, /Nothing in Bengaluru/);
+  const jain = await connect({ ...BLR, diet: "jain", allergens: ["gluten"] });
+  assert.ok((await jain.call("search_restaurants", { query: "jain gluten free dinner" })).total_restaurants > 0); // describes the request, not a dish
+  const noEgg = await connect({ ...BLR, allergens: ["egg"] });
+  assert.match((await noEgg.call("search_restaurants", { query: "egg fried rice" })).hint, /only partial matches/);
+  assert.ok(none.cuisines_open_in_city.includes("South Indian"));
   assert.equal((await call("search_restaurants", { max_price: -5 })).error.code, "INVALID_INPUT");
 });
 
@@ -193,6 +198,14 @@ test("Genie: message limits and allergies hold when the model ignores them", asy
   assert.ok(!t.preview); assert.equal(t.reply, "Nothing fits under ₹300.");
   script = [(m) => { assert.match(m[0].content, /avoid: peanut/); return "ok"; }];
   await chatTurn(BASE, token, "anything else?");
+});
+
+test("Genie: a vague request gets no tools, and a false 'I added it' is sent back", async () => {
+  const token = await newToken(BLR);
+  let sent: any; script = [(m) => { sent = m; return "What are you in the mood for?"; }];
+  assert.equal((await chatTurn(BASE, token, "something nice")).tools.length, 0); assert.ok(sent);
+  script = [() => "I'll add a Masala Dosa for you.", (m) => { assert.match(m.at(-1).content, /Nothing was added/); return [{ name: "add_to_cart", args: { dish_id: "D0001" } }]; }, () => "Added."];
+  assert.equal((await chatTurn(BASE, token, "a dosa")).preview.total, 343);
 });
 
 test("Genie: asks a second time above ₹2,000", async () => {

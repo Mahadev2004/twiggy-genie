@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { blockReason, canonicalAllergens, constraintsFromText, tighten } from "../src/guard.ts";
-import { isPlainYes, limitFromText } from "../src/agent.ts";
+import { isPlainYes, isVague, limitFromText } from "../src/agent.ts";
 import { statusAt } from "../src/orders.ts";
 import type { Dish } from "../src/types.ts";
 
@@ -54,6 +54,11 @@ test("restrictions are read from the message", () => {
 test("only a plain yes counts as yes", () => {
   for (const m of ["yes", "Yes please!", "ok, go ahead", "haan kar do", "yes, order it", "yes yes", "confirm", "sure, place the order"]) assert.ok(isPlainYes(m), m);
   for (const m of ["yes but make it two", "no", "yes to dessert too", "ok what else is there", "", "not ok", "yesterday's order"]) assert.ok(!isPlainYes(m), m);
+});
+
+test("vague requests are recognised", () => {
+  for (const m of ["something nice", "I'm hungry", "order food please", "kuch accha khana hai"]) assert.ok(isVague(m), m);
+  for (const m of ["something spicy", "my usual", "make it two", "biryani", "a light lunch"]) assert.ok(!isVague(m), m);
 });
 
 test("price limits are read, times are not", () => {

@@ -77,7 +77,7 @@ You need Node 22.18 or later.
 npm install
 npm run db:local     # creates and seeds a local database
 npm run dev          # http://localhost:8787
-npm test             # 23 tests: rules, MCP over HTTP, races, agent flow (scripted model)
+npm test             # 25 tests: rules, MCP over HTTP, races, agent flow (scripted model)
 ```
 
 The local app calls Workers AI, which needs `npx wrangler login`. To use Gemini, Groq or OpenRouter instead, put this in `.dev.vars`:

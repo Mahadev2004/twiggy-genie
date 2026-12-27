@@ -37,7 +37,7 @@ export const TOOLS = {
   search_restaurants: tool({
     description: "Find open restaurants in the user's city with dishes that match. Dishes that break the user's diet or contain their allergens are already removed; excluded_for_safety says how many. If nothing safe matches, say so and offer an alternative from cuisines_open_in_city. All prices are rupees.",
     input: z.object({
-      query: z.string().max(100).optional().describe("Dish or restaurant words, e.g. 'paneer biryani'. Leave out for 'anything'."),
+      query: z.string().max(100).optional().describe("Dish or restaurant name only, e.g. 'paneer biryani'. Not diet, allergens, taste, price or meal time: those have their own fields. Leave out if no dish is named."),
       cuisine: z.enum(["South Indian", "North Indian", "Chinese", "Street Food", "Biryani", "Seafood", "Healthy", "Desserts"]).optional(),
       veg_only: z.boolean().optional(),
       min_price: rupees.optional(), max_price: rupees.optional().describe("Highest price of one dish"),
@@ -49,7 +49,7 @@ export const TOOLS = {
       open_only: z.boolean().optional().describe("Default true"),
       sort_by: z.enum(["relevance", "rating", "price", "eta"]).optional(), limit: int.min(1).max(20).optional().describe("Default 5"),
     }),
-    output: z.object({ restaurants: z.array(restaurant.extend({ matching_dishes: z.array(dish) })), total_restaurants: int, excluded_for_safety: int, cuisines_open_in_city: z.array(z.string()) }),
+    output: z.object({ restaurants: z.array(restaurant.extend({ matching_dishes: z.array(dish) })), total_restaurants: int, excluded_for_safety: int, cuisines_open_in_city: z.array(z.string()), hint: z.string() }),
     readOnly: true,
     run: async (env, user, { exclude_allergens, diet, ...q }) => search(env, user, await constraintsFor(env, user, { diet, allergens: exclude_allergens }), q),
   }),
