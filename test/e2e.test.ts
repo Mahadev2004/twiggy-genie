@@ -28,7 +28,7 @@ const llm = createServer(async (req, res) => {
 });
 
 before(async () => {
-  const wrangler = (...a: string[]) => execFileSync("npx", ["wrangler", ...a, "--local", "--persist-to", dir], { stdio: "pipe" });
+  const wrangler = (...a: string[]) => execFileSync("npx", ["wrangler", ...a, "-c", "test/wrangler.test.jsonc", "--local", "--persist-to", dir], { stdio: "pipe" });
   execFileSync("node", ["scripts/build-seed.mjs"]);
   wrangler("d1", "migrations", "apply", "twiggy-db"); wrangler("d1", "execute", "twiggy-db", "--file", "seed.sql");
   await new Promise<void>((r) => llm.listen(LLM_PORT, "127.0.0.1", r));
